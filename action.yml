@@ -1,0 +1,150 @@
+name: API Craft plugin release
+description: Packs an API Craft plugin with craftr, attaches api-craft-plugin.tgz to the tag's GitHub release and attests its build provenance.
+author: API Craft
+branding:
+  icon: package
+  color: blue
+
+inputs:
+  plugin-directory:
+    description: Folder holding api-craft-plugin.json, relative to the repository root.
+    required: false
+    default: .
+  build-command:
+    description: Shell command run in the plugin folder before packing, such as "npm ci" or "pnpm install --frozen-lockfile && pnpm build". The bundler resolves the plugin's dependencies from its node_modules.
+    required: false
+    default: ''
+  tag:
+    description: Release tag. Defaults to the tag that triggered the workflow.
+    required: false
+    default: ${{ github.ref_name }}
+  check-version:
+    description: Fail when the manifest version differs from the tag without its leading "v".
+    required: false
+    default: 'true'
+  attest:
+    description: Generate a build provenance attestation for the archive. Needs the id-token and attestations write permissions.
+    required: false
+    default: 'true'
+  overwrite:
+    description: Replace an archive already attached to the release. Projects that locked the previous one then fail its hash check.
+    required: false
+    default: 'false'
+  craftr-version:
+    description: craftr version to pack with, such as "0.4.0", or "latest".
+    required: false
+    default: latest
+  craftr-channel:
+    description: Release channel craftr is downloaded from, "stable" or "beta".
+    required: false
+    default: stable
+  github-token:
+    description: Token allowed to create the release and upload its assets (contents write).
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  archive:
+    description: Absolute path of the packed api-craft-plugin.tgz.
+    value: ${{ steps.pack.outputs.archive }}
+  hash:
+    description: sha256 of the archive, hex, as projects lock it.
+    value: ${{ steps.pack.outputs.hash }}
+  attestation-url:
+    description: URL of the provenance attestation, empty when attest is false.
+    value: ${{ steps.attest.outputs.attestation-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install craftr
+      shell: bash
+      env:
+        CRAFTR_VERSION: ${{ inputs.craftr-version }}
+        CRAFTR_CHANNEL: ${{ inputs.craftr-channel }}
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) target=linux-x64 ;;
+          Linux-ARM64) target=linux-arm64 ;;
+          macOS-X64) target=darwin-x64 ;;
+          macOS-ARM64) target=darwin-arm64 ;;
+          *) echo "::error::craftr has no build for $RUNNER_OS $RUNNER_ARCH: run this action on Linux or macOS"; exit 1 ;;
+        esac
+        if [ "$CRAFTR_VERSION" = "latest" ]; then
+          url="https://releases.api-craft.dev/$CRAFTR_CHANNEL/cli/latest/craftr-$target"
+        else
+          url="https://releases.api-craft.dev/$CRAFTR_CHANNEL/cli/v${CRAFTR_VERSION#v}/craftr-$target"
+        fi
+        install_dir="$RUNNER_TEMP/craftr"
+        mkdir -p "$install_dir"
+        curl -fsSL --retry 3 -o "$install_dir/craftr" "$url"
+        expected=$(curl -fsSL --retry 3 "$url.sha256" | tr -d '[:space:]') || {
+          echo "::error::No checksum published for $url: pick a craftr-version released with one"; exit 1;
+        }
+        actual=$( (sha256sum "$install_dir/craftr" 2>/dev/null || shasum -a 256 "$install_dir/craftr") | cut -d' ' -f1)
+        if [ "$actual" != "$expected" ]; then
+          echo "::error::craftr download does not match its published sha256 ($actual, expected $expected)"; exit 1
+        fi
+        chmod +x "$install_dir/craftr"
+        echo "$install_dir" >> "$GITHUB_PATH"
+        "$install_dir/craftr" --version
+
+    - name: Build
+      if: inputs.build-command != ''
+      shell: bash
+      working-directory: ${{ inputs.plugin-directory }}
+      env:
+        BUILD_COMMAND: ${{ inputs.build-command }}
+      run: bash -euo pipefail -c "$BUILD_COMMAND"
+
+    - name: Check the manifest version
+      if: inputs.check-version == 'true'
+      shell: bash
+      working-directory: ${{ inputs.plugin-directory }}
+      env:
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        version=$(jq -r .version api-craft-plugin.json)
+        if [ "$version" != "${TAG#v}" ]; then
+          echo "::error::api-craft-plugin.json says version $version but the tag is $TAG: bump the manifest, or set check-version to false"
+          exit 1
+        fi
+
+    - name: Pack
+      id: pack
+      shell: bash
+      working-directory: ${{ inputs.plugin-directory }}
+      run: |
+        set -euo pipefail
+        result=$(craftr plugin pack .)
+        echo "archive=$(jq -r .file <<<"$result")" >> "$GITHUB_OUTPUT"
+        echo "hash=$(jq -r .hash <<<"$result")" >> "$GITHUB_OUTPUT"
+        echo "Packed $(jq -r .file <<<"$result"), sha256 $(jq -r .hash <<<"$result")"
+
+    - name: Attest build provenance
+      id: attest
+      if: inputs.attest == 'true'
+      uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+      with:
+        subject-path: ${{ steps.pack.outputs.archive }}
+        github-token: ${{ inputs.github-token }}
+
+    - name: Attach to the release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TAG: ${{ inputs.tag }}
+        ARCHIVE: ${{ steps.pack.outputs.archive }}
+        OVERWRITE: ${{ inputs.overwrite }}
+      run: |
+        set -euo pipefail
+        if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes ""
+        fi
+        if [ "$OVERWRITE" = "true" ]; then
+          gh release upload "$TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY" --clobber
+        else
+          gh release upload "$TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY"
+        fi
