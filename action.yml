@@ -31,13 +31,13 @@ inputs:
     required: false
     default: 'false'
   craftr-version:
-    description: craftr version to pack with, such as "0.4.0", or "latest".
+    description: craftr version to pack with, such as "0.4.0", or "latest". The default is checked against the sha256 written in this action.
     required: false
-    default: latest
+    default: 0.4.0-beta.0
   craftr-channel:
-    description: Release channel craftr is downloaded from, "stable" or "beta".
+    description: Release channel craftr is downloaded from, "stable" or "beta". Defaults to beta for a prerelease version, stable otherwise.
     required: false
-    default: stable
+    default: ''
   github-token:
     description: Token allowed to create the release and upload its assets (contents write).
     required: false
@@ -62,29 +62,45 @@ runs:
       env:
         CRAFTR_VERSION: ${{ inputs.craftr-version }}
         CRAFTR_CHANNEL: ${{ inputs.craftr-channel }}
+        PINNED_VERSION: 0.4.0-beta.0
+        PINNED_SHA256_LINUX_X64: 6daa8da2a7959ba30f1556567c5ae2374b822163cf4da653f25bb919dbf8fef2
+        PINNED_SHA256_LINUX_ARM64: c3b526f04f7000fc948869b93a1b7fbea93e41322db3eae8ab8d93f568c32492
+        PINNED_SHA256_DARWIN_X64: 29de01bcc4d30c11befe2c3e6614834fc65c57ced1a5cb910e70fdeb36414533
+        PINNED_SHA256_DARWIN_ARM64: d6413a4db0502e6ac5cf455e18b4271520104a8c2536607d5f5ab7c191ecf215
       run: |
         set -euo pipefail
         case "$RUNNER_OS-$RUNNER_ARCH" in
-          Linux-X64) target=linux-x64 ;;
-          Linux-ARM64) target=linux-arm64 ;;
-          macOS-X64) target=darwin-x64 ;;
-          macOS-ARM64) target=darwin-arm64 ;;
+          Linux-X64) target=linux-x64; pinned_sha256=$PINNED_SHA256_LINUX_X64 ;;
+          Linux-ARM64) target=linux-arm64; pinned_sha256=$PINNED_SHA256_LINUX_ARM64 ;;
+          macOS-X64) target=darwin-x64; pinned_sha256=$PINNED_SHA256_DARWIN_X64 ;;
+          macOS-ARM64) target=darwin-arm64; pinned_sha256=$PINNED_SHA256_DARWIN_ARM64 ;;
           *) echo "::error::craftr has no build for $RUNNER_OS $RUNNER_ARCH: run this action on Linux or macOS"; exit 1 ;;
         esac
-        if [ "$CRAFTR_VERSION" = "latest" ]; then
+        version="${CRAFTR_VERSION#v}"
+        if [ -z "$CRAFTR_CHANNEL" ]; then
+          case "$version" in
+            *-*) CRAFTR_CHANNEL=beta ;;
+            *) CRAFTR_CHANNEL=stable ;;
+          esac
+        fi
+        if [ "$version" = "latest" ]; then
           url="https://releases.api-craft.dev/$CRAFTR_CHANNEL/cli/latest/craftr-$target"
         else
-          url="https://releases.api-craft.dev/$CRAFTR_CHANNEL/cli/v${CRAFTR_VERSION#v}/craftr-$target"
+          url="https://releases.api-craft.dev/$CRAFTR_CHANNEL/cli/v$version/craftr-$target"
         fi
         install_dir="$RUNNER_TEMP/craftr"
         mkdir -p "$install_dir"
         curl -fsSL --retry 3 -o "$install_dir/craftr" "$url"
-        expected=$(curl -fsSL --retry 3 "$url.sha256" | tr -d '[:space:]') || {
-          echo "::error::No checksum published for $url: pick a craftr-version released with one"; exit 1;
-        }
+        if [ "$version" = "$PINNED_VERSION" ]; then
+          expected=$pinned_sha256
+        else
+          expected=$(curl -fsSL --retry 3 "$url.sha256" | tr -d '[:space:]') || {
+            echo "::error::No checksum published for $url: pick a craftr-version released with one"; exit 1;
+          }
+        fi
         actual=$( (sha256sum "$install_dir/craftr" 2>/dev/null || shasum -a 256 "$install_dir/craftr") | cut -d' ' -f1)
         if [ "$actual" != "$expected" ]; then
-          echo "::error::craftr download does not match its published sha256 ($actual, expected $expected)"; exit 1
+          echo "::error::craftr download does not match its expected sha256 ($actual, expected $expected)"; exit 1
         fi
         chmod +x "$install_dir/craftr"
         echo "$install_dir" >> "$GITHUB_PATH"
