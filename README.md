@@ -48,7 +48,7 @@ unless `overwrite` is `true`: projects lock its hash, so a replaced archive fail
 | `check-version` | `true` | Fail when the manifest version differs from the tag. |
 | `attest` | `true` | Generate a build provenance attestation (`actions/attest-build-provenance`). |
 | `overwrite` | `false` | Replace an archive already attached to the release. |
-| `craftr-version` | `0.4.0-beta.0` | craftr version to pack with, or `latest`. The default is checked against the sha256 written in this action; any other version against the one published next to it, so a version released without one is refused. |
+| `craftr-version` | `0.4.0-beta.1` | craftr version to pack with, or `latest`. The default is checked against the sha256 written in this action; any other version against the one published next to it, so a version released without one is refused. |
 | `craftr-channel` | from the version | `stable` or `beta`. Defaults to `beta` for a prerelease version, `stable` otherwise. |
 | `github-token` | `github.token` | Token with `contents: write` on the repository. |
 
