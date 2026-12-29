@@ -33,7 +33,7 @@ inputs:
   craftr-version:
     description: craftr version to pack with, such as "0.4.0", or "latest". The default is checked against the sha256 written in this action.
     required: false
-    default: 0.4.0-beta.1
+    default: 0.4.0-beta.4
   craftr-channel:
     description: Release channel craftr is downloaded from, "stable" or "beta". Defaults to beta for a prerelease version, stable otherwise.
     required: false
@@ -62,11 +62,11 @@ runs:
       env:
         CRAFTR_VERSION: ${{ inputs.craftr-version }}
         CRAFTR_CHANNEL: ${{ inputs.craftr-channel }}
-        PINNED_VERSION: 0.4.0-beta.1
-        PINNED_SHA256_LINUX_X64: 8828f8f260d86a04995f80e8561d144bad25d429d1f57000c52f8326d44c63ba
-        PINNED_SHA256_LINUX_ARM64: cbbd883040535c2b7dbc5be1409c2873b104d0f519f554c001507ec0f5e63057
-        PINNED_SHA256_DARWIN_X64: e18ad8a5b46c0253c278483042f58d8ca33060c7551831829a94d2446b1f30fe
-        PINNED_SHA256_DARWIN_ARM64: b008387a8706b99e0bec67ee435d1031d212d161ac55435aed02dce87af3b0ef
+        PINNED_VERSION: 0.4.0-beta.4
+        PINNED_SHA256_LINUX_X64: 8094264ef47bbcaa9a60239f5be8ad9519fe2da1e12b355978a65933774161be
+        PINNED_SHA256_LINUX_ARM64: f56571250124b386792292160e808567c19ce4b80c4d039ddc47b97f8d7abb07
+        PINNED_SHA256_DARWIN_X64: 56f6d570752f848b26c0693f5b5c3efe5cb9744b531afb7f4d60ea77f85dd29b
+        PINNED_SHA256_DARWIN_ARM64: 6caf502ef483f01adfcbe71aa12501a43bdcd0ef2ea37f3057e06edff82f85e1
       run: |
         set -euo pipefail
         case "$RUNNER_OS-$RUNNER_ARCH" in
